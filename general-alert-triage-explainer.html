@@ -1,0 +1,1272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>General Alert Triage — Engineering Deep Dive</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface2: #1c2128;
+    --border: #30363d;
+    --border-soft: #21262d;
+    --text: #e6edf3;
+    --text-muted: #7d8590;
+    --text-dim: #484f58;
+    --accent: #58a6ff;
+    --accent-soft: #1f4a7c;
+    --green: #3fb950;
+    --green-soft: #1a3a20;
+    --yellow: #d29922;
+    --yellow-soft: #3a2c0a;
+    --orange: #f0883e;
+    --orange-soft: #3d1f00;
+    --red: #f85149;
+    --red-soft: #3d0f0f;
+    --purple: #bc8cff;
+    --purple-soft: #2a1a4a;
+    --teal: #39d353;
+    --pill-bg: #21262d;
+    --code-bg: #161b22;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+  }
+
+  /* ── Header ── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 32px 48px 28px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    backdrop-filter: blur(12px);
+  }
+
+  .header-inner {
+    max-width: 900px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .header-title {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: -0.3px;
+  }
+
+  .header-subtitle {
+    font-size: 13px;
+    color: var(--text-muted);
+    margin-top: 3px;
+  }
+
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--yellow-soft);
+    border: 1px solid var(--yellow);
+    color: var(--yellow);
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .status-badge::before {
+    content: '';
+    width: 7px; height: 7px;
+    background: var(--yellow);
+    border-radius: 50%;
+    animation: pulse 1.8s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* ── Layout ── */
+  .layout {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 48px 48px 80px;
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    gap: 40px;
+    align-items: start;
+  }
+
+  /* ── Sidebar nav ── */
+  .sidebar {
+    position: sticky;
+    top: 100px;
+  }
+
+  .nav-section {
+    margin-bottom: 24px;
+  }
+
+  .nav-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    padding: 0 8px;
+    margin-bottom: 6px;
+  }
+
+  .nav-link {
+    display: block;
+    padding: 5px 8px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: var(--text-muted);
+    text-decoration: none;
+    transition: background 0.15s, color 0.15s;
+    line-height: 1.4;
+  }
+
+  .nav-link:hover {
+    background: var(--surface2);
+    color: var(--text);
+  }
+
+  .nav-link.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  /* ── Main content ── */
+  .main {}
+
+  /* ── Section ── */
+  .section {
+    margin-bottom: 56px;
+  }
+
+  .section-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .section-icon {
+    font-size: 18px;
+  }
+
+  .section-title {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+  }
+
+  /* ── Q&A cards ── */
+  .qa-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 12px;
+    overflow: hidden;
+    transition: border-color 0.2s;
+  }
+
+  .qa-card:hover {
+    border-color: var(--accent);
+  }
+
+  .qa-question {
+    padding: 16px 20px;
+    font-weight: 600;
+    font-size: 14px;
+    color: var(--accent);
+    cursor: pointer;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    user-select: none;
+    list-style: none;
+  }
+
+  .qa-question::before {
+    content: 'Q';
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 6px;
+    margin-top: 1px;
+    flex-shrink: 0;
+  }
+
+  .qa-question::marker { display: none; }
+
+  .qa-arrow {
+    margin-left: auto;
+    color: var(--text-dim);
+    font-size: 12px;
+    transition: transform 0.2s;
+    flex-shrink: 0;
+    padding-top: 2px;
+  }
+
+  details[open] .qa-arrow { transform: rotate(90deg); }
+
+  .qa-answer {
+    padding: 0 20px 18px 20px;
+    border-top: 1px solid var(--border-soft);
+    color: var(--text-muted);
+    font-size: 14px;
+    line-height: 1.7;
+  }
+
+  .qa-answer p { margin-top: 12px; }
+  .qa-answer p:first-child { margin-top: 14px; }
+
+  .qa-answer ul, .qa-answer ol {
+    margin: 12px 0 4px 20px;
+  }
+
+  .qa-answer li {
+    margin-bottom: 6px;
+  }
+
+  .qa-answer strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .qa-answer em {
+    color: var(--text-muted);
+    font-style: italic;
+  }
+
+  /* ── Code ── */
+  .qa-answer code {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-family: "SF Mono", "Fira Code", "Cascadia Code", Consolas, monospace;
+    font-size: 12.5px;
+    color: var(--orange);
+  }
+
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 18px;
+    margin: 14px 0;
+    overflow-x: auto;
+    font-family: "SF Mono", "Fira Code", "Cascadia Code", Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--text-muted);
+  }
+
+  pre .kw { color: var(--purple); }
+  pre .fn { color: var(--accent); }
+  pre .str { color: var(--green); }
+  pre .cm { color: var(--text-dim); }
+  pre .num { color: var(--orange); }
+  pre .tp { color: var(--yellow); }
+
+  /* ── Pipeline diagram ── */
+  .pipeline {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 16px 0;
+  }
+
+  .pipeline-stage {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .stage-line {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 32px;
+    flex-shrink: 0;
+  }
+
+  .stage-dot {
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    border: 2px solid;
+    flex-shrink: 0;
+    margin-top: 4px;
+  }
+
+  .stage-connector {
+    width: 2px;
+    flex: 1;
+    min-height: 12px;
+    background: var(--border);
+    margin: 2px 0;
+  }
+
+  .stage-body {
+    flex: 1;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 6px;
+    margin-left: 4px;
+  }
+
+  .stage-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 2px;
+  }
+
+  .stage-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.5;
+  }
+
+  .stage-badge {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 10px;
+    margin-left: 8px;
+    vertical-align: middle;
+  }
+
+  /* ── Comparison table ── */
+  .compare-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 14px 0;
+    font-size: 13px;
+  }
+
+  .compare-table th {
+    background: var(--surface2);
+    color: var(--text);
+    font-weight: 600;
+    padding: 10px 14px;
+    text-align: left;
+    border: 1px solid var(--border);
+  }
+
+  .compare-table td {
+    padding: 10px 14px;
+    border: 1px solid var(--border-soft);
+    color: var(--text-muted);
+    vertical-align: top;
+  }
+
+  .compare-table tr:nth-child(even) td {
+    background: #0d1117;
+  }
+
+  .check { color: var(--green); }
+  .cross { color: var(--red); }
+  .dash { color: var(--text-dim); }
+
+  /* ── Option cards ── */
+  .option-cards {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin: 14px 0;
+  }
+
+  .option-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    position: relative;
+  }
+
+  .option-card.recommended {
+    border-color: var(--green);
+  }
+
+  .option-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 10px;
+    border-radius: 10px;
+    margin-bottom: 8px;
+  }
+
+  .tag-blue { background: var(--accent-soft); color: var(--accent); }
+  .tag-purple { background: var(--purple-soft); color: var(--purple); }
+  .tag-green { background: var(--green-soft); color: var(--green); }
+  .tag-orange { background: var(--orange-soft); color: var(--orange); }
+
+  .option-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 6px;
+  }
+
+  .option-desc {
+    font-size: 13px;
+    color: var(--text-muted);
+    line-height: 1.6;
+  }
+
+  .rec-badge {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    background: var(--green-soft);
+    border: 1px solid var(--green);
+    color: var(--green);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 10px;
+  }
+
+  /* ── Callout ── */
+  .callout {
+    border-left: 3px solid;
+    padding: 12px 16px;
+    border-radius: 0 8px 8px 0;
+    margin: 14px 0;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  .callout.info { border-color: var(--accent); background: var(--accent-soft); color: #9ecbff; }
+  .callout.warn { border-color: var(--yellow); background: var(--yellow-soft); color: #e3b341; }
+  .callout.tip  { border-color: var(--green); background: var(--green-soft); color: var(--green); }
+
+  .callout strong { color: inherit; }
+
+  /* ── Specialist grid ── */
+  .specialist-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 14px 0;
+  }
+
+  .specialist-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+  }
+
+  .specialist-icon { font-size: 20px; margin-bottom: 6px; }
+  .specialist-name { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+  .specialist-desc { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
+
+  /* ── Effort bar ── */
+  .effort-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 8px 0;
+    font-size: 13px;
+  }
+
+  .effort-label {
+    width: 180px;
+    flex-shrink: 0;
+    color: var(--text-muted);
+  }
+
+  .effort-bar-wrap {
+    flex: 1;
+    background: var(--surface2);
+    border-radius: 4px;
+    height: 8px;
+    overflow: hidden;
+  }
+
+  .effort-bar {
+    height: 100%;
+    border-radius: 4px;
+  }
+
+  .effort-note {
+    width: 80px;
+    text-align: right;
+    color: var(--text-dim);
+    font-size: 12px;
+  }
+
+  /* ── Tag pills ── */
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 10px 0;
+  }
+
+  .tag {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-weight: 500;
+  }
+
+  /* ── Jump-to-top ── */
+  .jump-top {
+    position: fixed;
+    bottom: 28px;
+    right: 28px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: border-color 0.2s, color 0.2s;
+  }
+
+  .jump-top:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* ── Responsive ── */
+  @media (max-width: 760px) {
+    .layout { grid-template-columns: 1fr; padding: 24px 20px 60px; }
+    .sidebar { display: none; }
+    header { padding: 20px 20px 16px; }
+    .header-inner { flex-direction: column; align-items: flex-start; }
+    .specialist-grid { grid-template-columns: 1fr; }
+  }
+
+  /* Open all details by default that we want open */
+  details { }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div>
+      <div class="header-title">General Alert Triage — Engineering Deep Dive</div>
+      <div class="header-subtitle">What we're building, why, and what it takes &nbsp;·&nbsp; Q&A format for the team</div>
+    </div>
+    <div class="status-badge">Active Research POC</div>
+  </div>
+</header>
+
+<div class="layout">
+
+  <!-- Sidebar nav -->
+  <nav class="sidebar">
+    <div class="nav-section">
+      <div class="nav-label">Sections</div>
+      <a class="nav-link" href="#context">Context</a>
+      <a class="nav-link" href="#what-we-have">What We Have</a>
+      <a class="nav-link" href="#the-gap">The Gap</a>
+      <a class="nav-link" href="#poc">The POC</a>
+      <a class="nav-link" href="#pipeline">The Pipeline</a>
+      <a class="nav-link" href="#specialists">Specialists</a>
+      <a class="nav-link" href="#options">Architecture Options</a>
+      <a class="nav-link" href="#effort">Engineering Effort</a>
+      <a class="nav-link" href="#open-questions">Open Questions</a>
+    </div>
+  </nav>
+
+  <!-- Main content -->
+  <main class="main">
+
+    <!-- ── CONTEXT ── -->
+    <section class="section" id="context">
+      <div class="section-header">
+        <span class="section-icon">🎯</span>
+        <h2 class="section-title">Context &amp; Motivation</h2>
+      </div>
+
+      <details class="qa-card" open>
+        <summary class="qa-question">Where are we today and why does it matter?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>Today's alert triage covers <strong>endpoint (general)</strong> — primarily CrowdStrike-based detections. That's where the product started and where the pipeline is most mature. But the security landscape customers operate in spans far more than endpoint: identity threats (Okta, Entra, Auth0), email attacks (Proofpoint, Mimecast), and cloud risks (AWS GuardDuty, Wiz, Azure) generate a significant share of the alerts that actually matter.</p>
+          <p><strong>The lack of coverage across these domains is directly hurting product adoption.</strong> Customers who run identity-heavy or cloud-heavy environments see alert triage work well for a fraction of their alert volume and not at all for the rest. That limits how widely the feature gets deployed, and it limits how much value we can demonstrate per customer.</p>
+          <div class="callout info">
+            <strong>The goal:</strong> Extend triage coverage to identity, phishing, and cloud — the three domains that, alongside endpoint, represent the vast majority of real SOC alert volume — without requiring a fully custom engineering effort for each new source.
+          </div>
+        </div>
+      </details>
+
+      <details class="qa-card" open>
+        <summary class="qa-question">What is this POC actually trying to answer?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>One central question drives everything here:</p>
+          <blockquote style="border-left: 3px solid var(--accent); padding: 10px 16px; margin: 12px 0; background: var(--accent-soft); border-radius: 0 8px 8px 0; font-style: italic; color: #9ecbff; font-size: 14px;">
+            Can we extend the existing pipeline's coverage to arbitrary alert sources by replacing the normalization and routing layers with an agent-driven approach?
+          </blockquote>
+          <p>The existing pipeline is solid — ingestion, enrichment, rule evaluation, and the verdict output schema can all stay. What this POC is questioning is whether the <strong>vendor-by-vendor normalization</strong> and <strong>single-prompt verdict generation</strong> can be replaced with an agent loop that generalizes across domains without needing a custom parser or a monolithic prompt for every new source type.</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- ── WHAT WE HAVE ── -->
+    <section class="section" id="what-we-have">
+      <div class="section-header">
+        <span class="section-icon">🏗️</span>
+        <h2 class="section-title">What We Have Today</h2>
+      </div>
+
+      <details class="qa-card" open>
+        <summary class="qa-question">What does the production alert-triage service actually do?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>The production service (<code>alert-triage</code>, written in Go) is a <strong>multi-stage async pipeline</strong>:</p>
+
+          <div class="pipeline">
+            <div class="pipeline-stage">
+              <div class="stage-line">
+                <div class="stage-dot" style="border-color: var(--accent);"></div>
+                <div class="stage-connector"></div>
+              </div>
+              <div class="stage-body">
+                <div class="stage-title">Designated Connectors <span class="stage-badge tag-blue">gRPC / Webhook / PubSub</span></div>
+                <div class="stage-desc">Alert arrives through a designated connector for each supported source (CrowdStrike, webhooks, pub/sub events). Deduplication lock prevents double-processing. Queued into Asynq (Valkey-backed).</div>
+              </div>
+            </div>
+            <div class="pipeline-stage">
+              <div class="stage-line">
+                <div class="stage-dot" style="border-color: var(--purple);"></div>
+                <div class="stage-connector"></div>
+              </div>
+              <div class="stage-body">
+                <div class="stage-title">Normalize <span class="stage-badge tag-purple">Across-Domain Schema</span></div>
+                <div class="stage-desc">Vendor-specific payload converted to a shared internal schema. This is code-driven — a deterministic, hand-written parser per source type. One connector, one parser.</div>
+              </div>
+            </div>
+            <div class="pipeline-stage">
+              <div class="stage-line">
+                <div class="stage-dot" style="border-color: var(--yellow);"></div>
+                <div class="stage-connector"></div>
+              </div>
+              <div class="stage-body">
+                <div class="stage-title">Enrich <span class="stage-badge tag-orange">ReversingLabs + Observable Extraction</span></div>
+                <div class="stage-desc">Extracts IOCs (IPs, domains, hashes, URLs) from the normalized alert and queries ReversingLabs for reputation and classification. Enrichment results are attached to the alert for downstream stages.</div>
+              </div>
+            </div>
+            <div class="pipeline-stage">
+              <div class="stage-line">
+                <div class="stage-dot" style="border-color: var(--orange);"></div>
+                <div class="stage-connector"></div>
+              </div>
+              <div class="stage-body">
+                <div class="stage-title">Case History, Guidelines &amp; Rules</div>
+                <div class="stage-desc">Previous case history for this alert pattern is pulled and surfaced. <strong>Formula rules</strong> (deterministic, first-match-wins for verdict/severity) and <strong>Prompt rules</strong> (LLM guidance injected into the system prompt) are evaluated. This stage shapes what the LLM receives before it reasons.</div>
+              </div>
+            </div>
+            <div class="pipeline-stage">
+              <div class="stage-line">
+                <div class="stage-dot" style="border-color: var(--green);"></div>
+              </div>
+              <div class="stage-body">
+                <div class="stage-title">Verdict <span class="stage-badge tag-green">LLM via LiteLLM</span></div>
+                <div class="stage-desc">A single <code>triage.prompt</code> call assembles all enriched context — normalized alert, ReversingLabs results, case history, and matched rules — and asks the LLM for a structured verdict: True Positive / False Positive, severity, MITRE mapping, confidence, narrative.</div>
+              </div>
+            </div>
+          </div>
+
+          <p>Verdict-Based-Action rules fire automatically on the resulting verdict, triggering configured downstream actions based on the triage outcome.</p>
+        </div>
+      </details>
+
+      <details class="qa-card">
+        <summary class="qa-question">What's the current verdict output schema?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>Each processed alert produces:</p>
+          <ul>
+            <li><strong>Primary assessment</strong> — <code>True positive - malicious</code>, <code>True positive - benign</code>, or <code>False positive</code></li>
+            <li><strong>Severity</strong> — reassessed (may differ from vendor-reported)</li>
+            <li><strong>Confidence</strong> — <code>High / Medium / Low</code></li>
+            <li><strong>MITRE mapping</strong> — tactic and technique codes with justification</li>
+            <li><strong>Supporting evidence</strong> — the specific signals that drove the verdict</li>
+            <li><strong>Event summary + primary summary</strong> — human-readable reasoning chain</li>
+            <li><strong>Key observables + observable findings</strong> — structured IOC list with reputation</li>
+            <li><strong>Event timeline</strong> — timestamped sequence of events</li>
+            <li><strong>Final decision</strong> — <code>Escalate Immediately / Escalate for Review / Close</code></li>
+          </ul>
+          <p>This schema is shared between the production pipeline and the POC — meaning the same Langfuse-based eval scorer can grade both.</p>
+        </div>
+      </details>
+
+      <details class="qa-card">
+        <summary class="qa-question">Why do we normalize vendor-by-vendor with static code? Why not something more flexible from the start?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>Two reasons this approach made sense and still makes sense for sources we support:</p>
+          <ol>
+            <li><strong>Determinism.</strong> A hand-written parser is predictable. It either maps a field correctly or it doesn't — and when it doesn't, the failure is loud and visible (a test breaks, a field is missing). There's no ambiguity about what was extracted and why. For a pipeline producing security verdicts, that auditability matters.</li>
+            <li><strong>Efficiency.</strong> Parsing is cheap. Passing a raw, un-normalized payload directly to an LLM at every stage is wasteful — you'd be tokenizing a lot of noise. Static normalization up front keeps context windows lean and focused for the stages that need LLM reasoning.</li>
+          </ol>
+          <p>The limitation is the <strong>one-connector-one-parser model doesn't scale to coverage.</strong> Adding a new alert source means understanding that vendor's schema, writing a parser, handling edge cases and format drift, testing, and deploying — before a single alert from that source gets a verdict. For CrowdStrike, that investment was worth it. For a long tail of identity, cloud, and SaaS sources, it becomes a bottleneck on how quickly we can expand coverage.</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- ── THE GAP ── -->
+    <section class="section" id="the-gap">
+      <div class="section-header">
+        <span class="section-icon">🔍</span>
+        <h2 class="section-title">The Gap — Why We Need This</h2>
+      </div>
+
+      <details class="qa-card" open>
+        <summary class="qa-question">What can't the current pipeline do that we want to do?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>Four things the current architecture can't express:</p>
+          <ol>
+            <li><strong>Investigation loop.</strong> Today: extract IOC → one LLM call → verdict. What we want: extract IOC → enrich → re-assess → discover a new observable mid-investigation → enrich that too → refine verdict. A single prompt call can't iterate on its own findings.</li>
+            <li><strong>Runtime lane selection.</strong> Today: the investigation lane (endpoint / identity / phishing / cloud) is inlined into a single monolithic prompt. What we want: pick the right playbook <em>after</em> seeing the alert, load that specific playbook's instructions, and potentially chain lanes for multi-domain alerts.</li>
+            <li><strong>On-demand enrichment.</strong> Today: enrichment runs once at ingestion and is baked in. What we want: the ability to call enrichment tools <em>mid-investigation</em> — when a new hash surfaces halfway through a process-chain analysis, or when a Snowflake alert reveals an IP that wasn't in the original payload. ReversingLabs and web search should be callable on-demand, not just pre-run at ingestion.</li>
+            <li><strong>Arbitrary alert sources.</strong> Today: adding a new source requires a code-level OCSF parser. What we want: accept <em>any</em> format (raw JSON, CEF/LEEF, XML, plain text) and let the agent extract structure itself — no parser code required.</li>
+          </ol>
+        </div>
+      </details>
+
+      <details class="qa-card">
+        <summary class="qa-question">What exactly is the normalization bottleneck for expanding to new domains?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>For sources we already support — CrowdStrike normalization is stable and correct. The problem is <strong>new sources</strong>. Every new alert source currently requires:</p>
+          <ol>
+            <li>Understanding that vendor's specific schema and field naming</li>
+            <li>Writing a parser to map those fields to the internal across-domain schema</li>
+            <li>Handling edge cases, format variations, and schema changes over time</li>
+            <li>Testing and deploying the parser before a single alert from that source gets triaged</li>
+          </ol>
+          <p>For the next priority domains — identity (Okta, Entra), cloud (GuardDuty, Wiz), email (Proofpoint) — this is solvable but it's sequential work. Each domain has to be built before coverage exists. For long-tail or non-traditional sources (custom SaaS, data platforms), there may not even be a sensible mapping target — the alert format doesn't conform to any security industry standard.</p>
+          <div class="callout warn">
+            <strong>Alternative worth exploring:</strong> "Reverse normalization" — provide the agent with a target schema and let it map values from the raw alert. Agent-driven mapping instead of code-driven parsing. Flexible, but accuracy needs validation. A missed or mis-classified field is harder to catch than a parser failing a test.
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- ── THE POC ── -->
+    <section class="section" id="poc">
+      <div class="section-header">
+        <span class="section-icon">🧪</span>
+        <h2 class="section-title">The POC — What's Actually Built</h2>
+      </div>
+
+      <details class="qa-card" open>
+        <summary class="qa-question">What does the POC (<code>generic at</code> repo) actually do today?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>The <code>generic at</code> Python repo is a working prototype of the agent-driven approach. It replaces the production pipeline's single <code>triage.prompt</code> call with a <strong>full agent loop</strong>:</p>
+
+          <pre><span class="cm"># Simplified flow inside orchestrator.py</span>
+<span class="fn">alert_investigator</span>
+  ├── <span class="kw">system_prompt</span>      <span class="cm"># frozen prompt (cache-stable for cost)</span>
+  ├── <span class="kw">mcp_server</span>         <span class="cm"># in-process tools the agent can call</span>
+  │   ├── extract_iocs       <span class="cm"># pure regex, no network</span>
+  │   ├── reversinglabs_lookup  <span class="cm"># RL TitaniumCloud (file/IP/domain/URL)</span>
+  │   ├── firecrawl_scrape   <span class="cm"># live URL scraping</span>
+  │   └── firecrawl_search   <span class="cm"># web search fallback</span>
+  └── <span class="kw">skills</span>             <span class="cm"># loaded dynamically from .claude/skills/</span>
+      ├── endpoint-investigation
+      ├── identity-investigation
+      ├── phishing-investigation
+      └── cloud-investigation</pre>
+
+          <p>The agent loop runs autonomously (<code>permission_mode="bypassPermissions"</code>), streams its reasoning and tool calls to stdout, and terminates with verdict JSON matching the production schema exactly.</p>
+          <p>Input can come from a Langfuse dataset item, a raw JSON file (<code>--inline</code>), or a specific dataset item by ID. This means we can test against the same production alert samples and compare verdicts.</p>
+        </div>
+      </details>
+
+      <details class="qa-card">
+        <summary class="qa-question">How are the investigation skills structured?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>Each skill is a <code>SKILL.md</code> file loaded by the Claude Agent SDK. They're not code — they're <strong>investigative playbooks</strong> the agent reads and follows. For example, the endpoint skill tells the agent to:</p>
+          <ul>
+            <li>Reconstruct the full process chain (parent → child → grandchild)</li>
+            <li>Flag LOLBin abuse (<code>rundll32</code>, <code>certutil</code>, encoded PowerShell, etc.)</li>
+            <li>Enrich every hash via ReversingLabs — a malicious hash is malicious regardless of execution context</li>
+            <li>Check for persistence mechanisms (run keys, scheduled tasks, services, DLL hijacks)</li>
+            <li>Enrich every public IP/domain for C2 indicators</li>
+            <li>Apply the BAS vendor carve-out for known breach simulation tools</li>
+          </ul>
+          <p>The identity, phishing, and cloud skills follow the same pattern with domain-specific heuristics. The agent picks the right skill based on alert source and content — not a hardcoded mapping.</p>
+          <div class="callout info">
+            <strong>Why SKILL.md files instead of code?</strong> They're instantly editable, versionable, and don't require a deploy to iterate. A security engineer can refine investigation logic without touching Go or Python code.
+          </div>
+        </div>
+      </details>
+
+      <details class="qa-card">
+        <summary class="qa-question">How does the POC handle missing tools or failed enrichment?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>Deliberately: <strong>investigative gaps as a first-class output.</strong> If ReversingLabs credentials aren't configured, the tool returns an explicit <code>"not configured"</code> error. The agent records this in <code>investigative_gaps</code> in the verdict JSON and continues — it does <em>not</em> assume benign just because enrichment is missing.</p>
+          <p>Same for Firecrawl: missing API key → the tool surfaces the error → the agent notes the gap and reasons from whatever context it does have.</p>
+          <p>This is intentional design. An agent that silently fabricates verdicts when tools fail is worse than one that says "I couldn't check this, here's what I know."</p>
+        </div>
+      </details>
+
+      <details class="qa-card">
+        <summary class="qa-question">What's the relationship between the POC and the production service?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>Dimension</th>
+                <th>Production (<code>alert-triage</code>)</th>
+                <th>POC (<code>generic at</code>)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Language</td>
+                <td>Go 1.25</td>
+                <td>Python 3.x + Claude Agent SDK</td>
+              </tr>
+              <tr>
+                <td>Verdict generation</td>
+                <td>One LLM call (<code>triage.prompt</code>)</td>
+                <td>Agent loop with tools + skills</td>
+              </tr>
+              <tr>
+                <td>Normalization</td>
+                <td>Code-based OCSF parser per source</td>
+                <td>Agent extracts structure from raw payload</td>
+              </tr>
+              <tr>
+                <td>Enrichment</td>
+                <td>ReversingLabs, baked into enrichment stage</td>
+                <td>ReversingLabs + Firecrawl, called on demand</td>
+              </tr>
+              <tr>
+                <td>Lane handling</td>
+                <td>Inlined into the single prompt</td>
+                <td>Agent loads a lane-specific <code>SKILL.md</code> at runtime</td>
+              </tr>
+              <tr>
+                <td>Multi-domain routing</td>
+                <td>Not supported</td>
+                <td>Agent chains lanes (e.g. endpoint → identity)</td>
+              </tr>
+              <tr>
+                <td>Non-traditional sources</td>
+                <td>Requires parser first</td>
+                <td>Agent handles any format natively</td>
+              </tr>
+              <tr>
+                <td>Verdict schema</td>
+                <td><code>triage.prompt output_format</code></td>
+                <td>Same — eval scorer grades both</td>
+              </tr>
+              <tr>
+                <td>Observability</td>
+                <td>Langfuse + Jaeger + Prometheus</td>
+                <td>Langfuse traces (mirrors Go service pattern)</td>
+              </tr>
+              <tr>
+                <td>Rule engine</td>
+                <td>Formula + Prompt + VBA rules</td>
+                <td>Skills are the closest equivalent</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <!-- ── THE PIPELINE ── -->
+    <section class="section" id="pipeline">
+      <div class="section-header">
+        <span class="section-icon">⚙️</span>
+        <h2 class="section-title">The Proposed Investigation Pipeline</h2>
+      </div>
+
+      <details class="qa-card" open>
+        <summary class="qa-question">Walk me through the full investigation flow, stage by stage.<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <div class="pipeline">
+            <div class="pipeline-stage">
+              <div class="stage-line"><div class="stage-dot" style="border-color:#58a6ff"></div><div class="stage-connector"></div></div>
+              <div class="stage-body">
+                <div class="stage-title">Stage 1 — Alert Arrives</div>
+                <div class="stage-desc">Any format, any source. Raw payload preserved in full. No normalization, no stripping. Ground truth is always the original payload.</div>
+              </div>
+            </div>
+            <div class="pipeline-stage">
+              <div class="stage-line"><div class="stage-dot" style="border-color:#bc8cff"></div><div class="stage-connector"></div></div>
+              <div class="stage-body">
+                <div class="stage-title">Stage 2 — Pre-Enrichment <span class="stage-badge tag-purple">parallel, non-blocking</span></div>
+                <div class="stage-desc">Observable extraction and IOC enrichment start immediately in the background while the orchestrator begins Stage 3. File hashes, public IPs, URLs, domains → ReversingLabs. Previous case history → case-management service (~40% of alerts benefit). Private/RFC1918 IPs are never sent to external services. Results held in a shared bundle, injected only into the specialists that need them.</div>
+              </div>
+            </div>
+            <div class="pipeline-stage">
+              <div class="stage-line"><div class="stage-dot" style="border-color:#d29922"></div><div class="stage-connector"></div></div>
+              <div class="stage-body">
+                <div class="stage-title">Stage 3 — Orchestrator: Extract &amp; Classify</div>
+                <div class="stage-desc">First AI step. Reads the raw payload. Extracts: source product, alert name, severity, timestamps, hosts, users, network entities, file artifacts, cloud resources, and MITRE tactics. Intent is routing, not forced normalization. Raw payload preserved alongside extracted entities.</div>
+              </div>
+            </div>
+            <div class="pipeline-stage">
+              <div class="stage-line"><div class="stage-dot" style="border-color:#f0883e"></div><div class="stage-connector"></div></div>
+              <div class="stage-body">
+                <div class="stage-title">Stage 4 — Domain Routing</div>
+                <div class="stage-desc">Orchestrator classifies into lanes and invokes specialist agent(s). Multi-domain alerts (e.g. credential theft on a host) route to multiple specialists in sequence. Each specialist sees only the slice of investigation context relevant to its domain.</div>
+              </div>
+            </div>
+            <div class="pipeline-stage">
+              <div class="stage-line"><div class="stage-dot" style="border-color:#3fb950"></div><div class="stage-connector"></div></div>
+              <div class="stage-body">
+                <div class="stage-title">Stage 5 — Specialist Investigation</div>
+                <div class="stage-desc">Each specialist is a focused investigator with its own context window, toolset, and playbook. Runs its domain-specific investigation loop. Can call enrichment tools mid-investigation as new observables surface. Commits a structured finding.</div>
+              </div>
+            </div>
+            <div class="pipeline-stage">
+              <div class="stage-line"><div class="stage-dot" style="border-color:#58a6ff"></div><div class="stage-connector"></div></div>
+              <div class="stage-body">
+                <div class="stage-title">Stage 6 — Synthesis <span class="stage-badge tag-blue">cross-domain only</span></div>
+                <div class="stage-desc">For multi-domain alerts, the orchestrator synthesizes findings from multiple specialists into a unified view before the final verdict.</div>
+              </div>
+            </div>
+            <div class="pipeline-stage">
+              <div class="stage-line"><div class="stage-dot" style="border-color:#3fb950"></div></div>
+              <div class="stage-body">
+                <div class="stage-title">Stage 7 — Verdict</div>
+                <div class="stage-desc">Structured verdict output: assessment, severity, MITRE mapping, observables, confidence, supporting evidence, narrative, next steps, audit log of every tool call and specialist invoked.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="qa-card">
+        <summary class="qa-question">What are "entities" vs "enrichable observables" — why the distinction?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>Two fundamentally different types of things in an alert:</p>
+          <ul>
+            <li><strong>Entities</strong> — the actors, assets, and artifacts that provide <em>structural context</em> for the investigation: users, hosts, cloud resources, processes, accounts. These are who/what was involved. They don't go to enrichment services — they're understood through context (case history, baselines, IAM data).</li>
+            <li><strong>Enrichable observables (IOCs)</strong> — file hashes, public IPs, URLs, and domains that can be sent to external reputation services (ReversingLabs, GTI) for classification. A SHA256 hash either is or isn't known malware. An IP either does or doesn't have a bad reputation.</li>
+          </ul>
+          <p>Mixing these up creates noise. Sending a hostname or a username to a hash-reputation API produces nothing useful. Pre-enriching an IP that's actually an RFC1918 address wastes API calls and could leak internal topology. The pipeline keeps them separate from the start.</p>
+        </div>
+      </details>
+
+      <details class="qa-card">
+        <summary class="qa-question">What does "tool calling as enrichment" mean in practice?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>It's what turns a specialist from a <em>reasoning engine</em> into an <em>active investigator</em>. Rather than relying on context pre-injected at ingestion time, an agent with tool access can go fetch what it needs as the investigation unfolds:</p>
+          <ul>
+            <li>A new hash surfaces mid-process-chain analysis → agent calls <code>reversinglabs_lookup</code> immediately</li>
+            <li>An unfamiliar AWS API call appears → agent calls <code>firecrawl_search</code> for AWS GuardDuty documentation</li>
+            <li>A Snowflake alert has no standard security meaning → agent scrapes threat research sites and the MITRE ATT&amp;CK matrix to build context</li>
+            <li>An auth anomaly reveals a suspicious OAuth app → agent queries the identity system for scope and creation date</li>
+          </ul>
+          <p>This pattern is already proven in Torq's existing hyperagent identity triage, where agents actively query identity systems mid-investigation rather than working from a static context dump. The general triage POC extends that same principle across all domains.</p>
+        </div>
+      </details>
+
+      <details class="qa-card">
+        <summary class="qa-question">Give me some concrete routing examples.<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <ul>
+            <li><strong>CrowdStrike: credential theft on a host</strong> → endpoint agent first (process chain, hash enrichment, LOLBin check) → identity agent (account compromise assessment, auth history)</li>
+            <li><strong>AWS GuardDuty: console login from new geography</strong> → identity agent leads (the principal is root cause) → cloud context injected as specialist context</li>
+            <li><strong>Proofpoint: phishing link clicked, attachment opened on host</strong> → email agent (link/attachment analysis, sender reputation) → endpoint agent as follow-up if host risk is flagged</li>
+            <li><strong>Notion: suspicious bulk export event</strong> → no standard lane → general investigator agent, uses web scraping to understand what Notion exports look like, what abnormal access patterns mean, whether the user's role makes the activity expected</li>
+            <li><strong>Snowflake: large query from new IP</strong> → general investigator, queries Snowflake documentation on access logs, checks if the IP reputation via ReversingLabs, looks up cloud threat research for data exfiltration patterns</li>
+          </ul>
+        </div>
+      </details>
+    </section>
+
+    <!-- ── SPECIALISTS ── -->
+    <section class="section" id="specialists">
+      <div class="section-header">
+        <span class="section-icon">🤖</span>
+        <h2 class="section-title">The Specialist Agents</h2>
+      </div>
+
+      <details class="qa-card" open>
+        <summary class="qa-question">What are the planned specialist agents and what does each one actually do?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <div class="specialist-grid">
+            <div class="specialist-card">
+              <div class="specialist-icon">💻</div>
+              <div class="specialist-name">Endpoint / EDR</div>
+              <div class="specialist-desc">Reconstructs the full process chain. Detects LOLBin abuse, encoded PowerShell, masquerading. Correlates hash reputation via ReversingLabs. Checks for persistence (run keys, scheduled tasks, DLL hijacks). Assesses C2 via IP/domain enrichment.</div>
+            </div>
+            <div class="specialist-card">
+              <div class="specialist-icon">☁️</div>
+              <div class="specialist-name">Cloud</div>
+              <div class="specialist-desc">Identifies blast radius. Analyzes IAM principal and API call patterns for attacker TTPs. Checks source IP reputation. Flags identity follow-up if the principal is federated. Maps to cloud-specific MITRE techniques.</div>
+            </div>
+            <div class="specialist-card">
+              <div class="specialist-icon">🔐</div>
+              <div class="specialist-name">Identity</div>
+              <div class="specialist-desc">Assesses auth event context. Detects impossible travel and MFA fatigue. Evaluates OAuth scope and federated identity risk. Correlates with prior auth baseline and case history.</div>
+            </div>
+            <div class="specialist-card">
+              <div class="specialist-icon">📧</div>
+              <div class="specialist-name">Email / Phishing</div>
+              <div class="specialist-desc">Parses message structure. Analyzes links (defanged URL enrichment) and attachments (hash lookup). Assesses sender reputation. Flags host-risk or identity follow-up if user interaction is confirmed.</div>
+            </div>
+            <div class="specialist-card" style="grid-column: 1 / -1;">
+              <div class="specialist-icon">🔭</div>
+              <div class="specialist-name">General / Cross-Domain Investigator</div>
+              <div class="specialist-desc">Handles alerts from platforms with no predefined investigation lane (Notion, Snowflake, custom SaaS). Rather than following a fixed playbook, this agent relies heavily on tool calling and web scraping to dynamically build investigation context: understanding what the source platform does, what the alert type means, what normal activity looks like, and whether the observed behavior warrants escalation. Investigation path is discovered mid-run — it can't be pre-defined. Also handles SIEM-aggregated multi-source alerts and CVE-driven findings.</div>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="qa-card">
+        <summary class="qa-question">What context does each specialist receive?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <ul>
+            <li>The <strong>full raw alert payload</strong> — always, as ground truth</li>
+            <li>A <strong>one-paragraph investigation focus</strong> from the orchestrator — what to look for in this specific alert</li>
+            <li><strong>Extracted entities and enrichable observables</strong> — scoped to what's relevant for this specialist's lane</li>
+            <li><strong>IOC enrichment results</strong> from ReversingLabs — held in a shared bundle, injected only where relevant (not globally dumped into every context)</li>
+            <li><strong>Previous case history</strong> — similar past alerts and analyst verdicts from the case-management service (~40% of alerts expected to have relevant history)</li>
+            <li>The <strong>domain-specific investigation playbook</strong> — the SKILL.md for its lane</li>
+          </ul>
+          <p>Non-IOC context — auth baselines, cloud resource metadata, SaaS activity history — is fetched by specialist agents directly via tool calling during investigation, not pre-injected. This keeps context windows lean and ensures enrichment is purposeful.</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- ── ARCHITECTURE OPTIONS ── -->
+    <section class="section" id="options">
+      <div class="section-header">
+        <span class="section-icon">🏛️</span>
+        <h2 class="section-title">Architecture Options</h2>
+      </div>
+
+      <details class="qa-card" open>
+        <summary class="qa-question">What are the three architectural approaches on the table?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <div class="option-cards">
+            <div class="option-card">
+              <span class="option-tag tag-blue">Option 1</span>
+              <div class="option-title">Single-Prompt Architecture</div>
+              <div class="option-desc">One LLM call per alert. Raw payload + extracted entities + pre-enriched IOC data assembled into a single prompt. Verdict in one shot.<br><br>
+              <strong style="color:var(--green)">✓</strong> Simplest to build and debug. Lowest latency. Works well for well-understood alert types with predictable schemas (CrowdStrike today).<br><br>
+              <strong style="color:var(--red)">✗</strong> Cannot perform mid-investigation enrichment. Prompt bloats as sources are added. No dynamic routing. Cannot handle non-traditional alert types.</div>
+            </div>
+            <div class="option-card recommended">
+              <div class="rec-badge">Target State</div>
+              <span class="option-tag tag-green">Option 2</span>
+              <div class="option-title">Custom Agent Loop via Claude SDK</div>
+              <div class="option-desc">Pipeline built directly on the Anthropic SDK. Tool-use loop, temperature, state, parallelism, and cost all controlled explicitly in code.<br><br>
+              <strong style="color:var(--green)">✓</strong> Full control over every aspect of the agent loop. Cleanest architecture for the multi-specialist model. Best cost/speed optimization. Supports the full vision: dynamic routing, mid-investigation enrichment, web scraping, cross-domain synthesis.<br><br>
+              <strong style="color:var(--red)">✗</strong> Highest engineering effort. Orchestration layer, tool-use loop, state management, and traceability all built from scratch. More surface area to maintain.</div>
+            </div>
+            <div class="option-card">
+              <span class="option-tag tag-purple">Option 3</span>
+              <div class="option-title">Agent Loop via Torq Hyperagent</div>
+              <div class="option-desc">Pipeline built on Torq's existing Hyperagent infrastructure — platform-native, low-code orchestration with agent loops and tool calling. Individual steps can be code actions.<br><br>
+              <strong style="color:var(--green)">✓</strong> Platform-native, reuses existing infrastructure. Strong traceability out of the box. Already used for identity investigation in the current alert triage.<br><br>
+              <strong style="color:var(--red)">✗</strong> No native skills — domain playbooks need to be encoded as tool logic or code steps. Low-code + code mixing creates maintenance complexity. Platform constraints may limit specialist composition.</div>
+            </div>
+          </div>
+          <div class="callout tip">
+            <strong>These are not mutually exclusive.</strong> Option 1 can baseline verdict quality immediately. Option 3 can fast-track platform integration using existing infrastructure. Option 2 is the target architecture if the multi-specialist model proves out in the POC.
+          </div>
+        </div>
+      </details>
+
+      <details class="qa-card">
+        <summary class="qa-question">Why is the POC using the Claude Agent SDK (Option 2) if Option 3 reuses existing infrastructure?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>The POC is specifically designed to answer the question: <em>can the multi-specialist model produce better verdicts than the single-prompt approach?</em> To answer that cleanly, we need Option 2 — full control over the agent loop, no platform constraints obscuring the results.</p>
+          <p>If the POC produces meaningfully better verdicts on the Langfuse dataset, we have the evidence to invest in either building Option 2 into production or validating how much of it translates to Option 3.</p>
+          <p>The open question of "why not Hyperagent?" is explicitly listed as one of the things this POC is meant to help answer. Running the SDK-based POC first gives us a quality ceiling to evaluate Option 3 against.</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- ── EFFORT ── -->
+    <section class="section" id="effort">
+      <div class="section-header">
+        <span class="section-icon">🔧</span>
+        <h2 class="section-title">Engineering Effort</h2>
+      </div>
+
+      <details class="qa-card" open>
+        <summary class="qa-question">What does it take to go from POC to production?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>The POC deliberately excludes things that production needs. Here's what's missing and roughly how hard each is:</p>
+
+          <div style="margin: 16px 0;">
+            <div class="effort-row">
+              <div class="effort-label">Multi-specialist orchestration</div>
+              <div class="effort-bar-wrap"><div class="effort-bar" style="width:85%; background: var(--red);"></div></div>
+              <div class="effort-note">High</div>
+            </div>
+            <div class="effort-row">
+              <div class="effort-label">Specialist agent design × 5</div>
+              <div class="effort-bar-wrap"><div class="effort-bar" style="width:70%; background: var(--orange);"></div></div>
+              <div class="effort-note">High</div>
+            </div>
+            <div class="effort-row">
+              <div class="effort-label">State management across agents</div>
+              <div class="effort-bar-wrap"><div class="effort-bar" style="width:75%; background: var(--orange);"></div></div>
+              <div class="effort-note">High</div>
+            </div>
+            <div class="effort-row">
+              <div class="effort-label">Langfuse result persistence</div>
+              <div class="effort-bar-wrap"><div class="effort-bar" style="width:20%; background: var(--green);"></div></div>
+              <div class="effort-note">Low</div>
+            </div>
+            <div class="effort-row">
+              <div class="effort-label">Retry / backoff on RL + Firecrawl</div>
+              <div class="effort-bar-wrap"><div class="effort-bar" style="width:25%; background: var(--green);"></div></div>
+              <div class="effort-note">Low</div>
+            </div>
+            <div class="effort-row">
+              <div class="effort-label">Production observability</div>
+              <div class="effort-bar-wrap"><div class="effort-bar" style="width:50%; background: var(--yellow);"></div></div>
+              <div class="effort-note">Medium</div>
+            </div>
+            <div class="effort-row">
+              <div class="effort-label">Human-in-the-loop feedback</div>
+              <div class="effort-bar-wrap"><div class="effort-bar" style="width:45%; background: var(--yellow);"></div></div>
+              <div class="effort-note">Medium</div>
+            </div>
+            <div class="effort-row">
+              <div class="effort-label">Formula / Prompt rule layer</div>
+              <div class="effort-bar-wrap"><div class="effort-bar" style="width:60%; background: var(--orange);"></div></div>
+              <div class="effort-note">Medium-high</div>
+            </div>
+            <div class="effort-row">
+              <div class="effort-label">Scale / throughput / cost control</div>
+              <div class="effort-bar-wrap"><div class="effort-bar" style="width:65%; background: var(--orange);"></div></div>
+              <div class="effort-note">Medium-high</div>
+            </div>
+            <div class="effort-row">
+              <div class="effort-label">Alert source coverage (5+ new types)</div>
+              <div class="effort-bar-wrap"><div class="effort-bar" style="width:40%; background: var(--yellow);"></div></div>
+              <div class="effort-note">Medium</div>
+            </div>
+          </div>
+
+          <div class="callout warn">
+            <strong>The hardest part isn't the tools — it's the orchestration.</strong> Managing shared state across multiple specialist agents, ensuring the cross-domain synthesis produces coherent verdicts, and maintaining traceability of what each agent contributed requires deliberate engineering that doesn't come for free with any of the three options.
+          </div>
+        </div>
+      </details>
+
+      <details class="qa-card">
+        <summary class="qa-question">What does the production Go service need to absorb any of this?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>The <code>alert-triage</code> service already has the right architecture to extend. The key additions needed:</p>
+          <ul>
+            <li><strong>A new triage stage</strong> alongside or replacing the existing single-prompt verdict stage — the agent loop would slot in here</li>
+            <li><strong>An agent orchestration layer</strong> — currently the service calls <code>triage.prompt</code> directly; we'd need a routing layer that invokes the right specialist and collects findings</li>
+            <li><strong>ReversingLabs as an enrichment source</strong> — currently only GTI exists in the enrichment stage; RL would need to be added (and scoped to be called on-demand by agents, not pre-injected)</li>
+            <li><strong>The verdict schema extended</strong> for <code>investigative_gaps</code>, per-specialist contributions, and a full tool-call audit trace</li>
+            <li><strong>Firecrawl / web search access</strong> for the general investigator agent — this is new infrastructure the current service doesn't have</li>
+          </ul>
+          <p>The existing pipeline infrastructure (async queue, deduplication, OCSF normalization for known sources, rule engine, PostgreSQL storage, Langfuse observability) can all stay as-is. The agent layer is additive, not a replacement.</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- ── OPEN QUESTIONS ── -->
+    <section class="section" id="open-questions">
+      <div class="section-header">
+        <span class="section-icon">❓</span>
+        <h2 class="section-title">Open Questions</h2>
+      </div>
+
+      <details class="qa-card" open>
+        <summary class="qa-question">What are the concrete questions the POC needs to answer?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <ol>
+            <li><strong>Does verdict quality actually improve?</strong> The Langfuse dataset gives us a baseline. Does the agent loop produce meaningfully better verdicts on the same alerts? We need numbers, not intuition.</li>
+            <li><strong>Why not Hyperagent?</strong> Can the same orchestration loop run on Torq Hyperagent? What's lost — specifically in terms of specialist composition, skill loading, and cross-domain routing? What's gained in terms of platform integration and traceability?</li>
+            <li><strong>Which alert types actually fail today?</strong> Before we commit to the general agent architecture, we need concrete failing examples. What specific alerts does the current pipeline get wrong, and is the failure because of normalization, routing, enrichment, or investigation quality?</li>
+            <li><strong>Does the verdict schema fit?</strong> Some fields (formula/prompt-rule hits, GTI-specific keys) won't have a meaningful value in the agent flow. Which schema fields stay, which drop, and which new ones are needed (e.g. <code>investigative_gaps</code>, per-specialist contributions, tool-call trace)?</li>
+            <li><strong>What's the cost structure?</strong> An agent loop with 5+ tool calls per alert on 40 max turns is fundamentally different from a single prompt call. What does this cost per alert at production scale, and is it acceptable for the quality improvement it delivers?</li>
+            <li><strong>How good is agent-driven normalization vs code-driven?</strong> The "reverse normalization" approach (agent maps raw alert to target schema) needs validation. How often does the agent miss or misclassify a field? Is that failure rate acceptable compared to a parser bug?</li>
+          </ol>
+        </div>
+      </details>
+
+      <details class="qa-card">
+        <summary class="qa-question">What's the fastest path to having something the team can evaluate?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <p>Three parallel tracks:</p>
+          <ol>
+            <li><strong>Run the POC against the full Langfuse dataset</strong> and score it. We have the infrastructure. The POC repo is runnable today (<code>alert-investigator --limit N</code>). This gives us quality data within days.</li>
+            <li><strong>Identify 3–5 alerts that today's pipeline gets wrong</strong> and run them through the POC. Real failure cases are more persuasive than benchmark numbers. If you have an alert type that the current system doesn't handle well, that's the first test.</li>
+            <li><strong>Prototype a 2-specialist chain</strong> (endpoint → identity for a credential-theft scenario) in the POC to validate the multi-agent architecture before building a full 5-specialist system.</li>
+          </ol>
+          <p>The combination of quality benchmarks + concrete failure case improvement + a working 2-specialist chain is sufficient to make a go/no-go decision on investing in the full architecture.</p>
+        </div>
+      </details>
+
+      <details class="qa-card">
+        <summary class="qa-question">What signals would tell us the POC approach isn't working?<span class="qa-arrow">›</span></summary>
+        <div class="qa-answer">
+          <ul>
+            <li><strong>Quality parity or worse</strong> — if the agent loop doesn't produce meaningfully better verdicts on the Langfuse dataset than the single-prompt approach, the additional complexity isn't justified</li>
+            <li><strong>Cost untenable</strong> — if the per-alert cost (API calls × turns × tokens) is 10× the single-prompt approach without a proportional quality improvement</li>
+            <li><strong>Latency unacceptable</strong> — if the agent loop takes too long for the use cases that require near-real-time triage</li>
+            <li><strong>Cross-domain synthesis is unreliable</strong> — if multi-specialist verdicts are inconsistent or harder to debug than single-specialist verdicts, the complexity of orchestration may not be worth it</li>
+          </ul>
+          <p>Failure modes are as important as success signals. The POC is research — the goal is a decision, not a commitment.</p>
+        </div>
+      </details>
+    </section>
+
+  </main>
+</div>
+
+<a href="#" class="jump-top">↑ Top</a>
+
+<script>
+  // Highlight active nav section on scroll
+  const sections = document.querySelectorAll('.section');
+  const navLinks = document.querySelectorAll('.nav-link');
+
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        navLinks.forEach(link => link.classList.remove('active'));
+        const active = document.querySelector(`.nav-link[href="#${entry.target.id}"]`);
+        if (active) active.classList.add('active');
+      }
+    });
+  }, { threshold: 0.3 });
+
+  sections.forEach(s => observer.observe(s));
+</script>
+
+</body>
+</html>

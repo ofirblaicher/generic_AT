@@ -1,0 +1,35 @@
+[project]
+name = "alert-investigator"
+version = "0.1.0"
+description = "POC: Claude Agent SDK orchestrator for security alert investigation"
+requires-python = ">=3.11"
+dependencies = [
+    "claude-agent-sdk>=0.1.0",
+    "langfuse>=2.50.0",
+    "firecrawl-py>=1.6.0",
+    "httpx>=0.27.0",
+    "python-dotenv>=1.0.0",
+    "anyio>=4.0.0",
+    "click>=8.1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.5",
+]
+
+[project.scripts]
+alert-investigator = "alert_investigator.main:cli"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
